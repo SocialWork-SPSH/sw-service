@@ -2008,7 +2008,12 @@
             if (!el || !res || !res.years || !res.years.length) return;
             var keep = el.value;
             el.innerHTML = '<option value="">-- ทุกปีงบประมาณ --</option>';
-            res.years.forEach(function(y) {
+            // รวมปีงบปัจจุบันไว้เสมอ (ถ้ายังไม่มีข้อมูล Dashboard จะแสดงเป็นศูนย์ ไม่ใช่ว่างเปล่า)
+            var yrs = res.years.map(Number);
+            var cfy = currentFiscalYearBE();
+            if (yrs.indexOf(cfy) < 0) yrs.push(cfy);
+            yrs.sort(function(a, b) { return b - a; });
+            yrs.forEach(function(y) {
                 var opt = document.createElement('option');
                 opt.value = y; opt.innerHTML = 'ปีงบฯ ' + y; el.appendChild(opt);
             });
@@ -2016,11 +2021,17 @@
         }).catch(function() {});
     }
 
-    function generateFiscalYearOptions() {
+    // ปีงบประมาณปัจจุบัน (พ.ศ.): ตั้งแต่ 1 ต.ค. นับเป็นปีงบถัดไป
+    function currentFiscalYearBE() {
         var currentYear = new Date().getFullYear();
         var currentMonth = new Date().getMonth() + 1;
-        var currentFY = currentYear > 2500 ? currentYear : currentYear + 543;
-        if (currentMonth >= 10) currentFY += 1;
+        var fy = currentYear > 2500 ? currentYear : currentYear + 543;
+        if (currentMonth >= 10) fy += 1;
+        return fy;
+    }
+
+    function generateFiscalYearOptions() {
+        var currentFY = currentFiscalYearBE();
         
         var fySelects = ['fuSearchFY', 'globalSearchFY', 'val-fiscal', 'dashSearchFY'];
         for(var i=0; i<fySelects.length; i++) {
@@ -2033,6 +2044,9 @@
                 }
             }
         }
+        // Dashboard เปิดมาที่ปีงบปัจจุบันก่อน (เลือก "ทุกปีงบประมาณ" หรือปีอื่นเองได้)
+        var dashFy = document.getElementById('dashSearchFY');
+        if (dashFy) dashFy.value = String(currentFY);
         loadDashboardFiscalYears();
     }
 
@@ -2683,6 +2697,42 @@
         }).join('') + '</ul>';
     }
 
+    // กล่อง "บันทึกบริการสงเคราะห์ (การเงิน)" — แสดงเฉพาะแถวที่มีข้อมูลการเงิน
+    function finMoney(v) {
+        var t = String(v == null ? '' : v).replace(/[,\s]/g, '');
+        if (t === '' || isNaN(Number(t))) return '';
+        return Number(t).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function renderFinanceBox(item) {
+        var E = escapeHtml;
+        var type = String(item.finType || '').trim();
+        var cells = [];
+        var add = function(label, val, money) {
+            var v = money ? finMoney(val) : String(val == null ? '' : val).trim();
+            if (v === '') return;
+            cells.push('<div class="min-w-0"><dt class="text-xs text-gray-500">' + label + '</dt><dd class="text-sm font-medium text-gray-800 break-words">' +
+                       E(v) + (money ? ' <span class="text-gray-500 font-normal">บาท</span>' : '') + '</dd></div>');
+        };
+        add('ค่ารักษาเต็ม', item.totalCost, true);
+        add('ชำระเอง', item.copay, true);
+        var isDebt = type.indexOf('ค้างชำระ') !== -1, isAid = type.indexOf('อนุเคราะห์') !== -1;
+        // คอลัมน์ "ยอดสงเคราะห์/ค้าง" เป็นช่องเดียว: ตีความตามประเภทที่เลือก
+        if (isDebt && !isAid) add('ค้างชำระ', item.finAmount, true);
+        else if (isAid && !isDebt) add('อนุเคราะห์', item.finAmount, true);
+        else add('ยอดอนุเคราะห์ / ค้างชำระ', item.finAmount, true);
+        add('สิทธิอื่น', item.finOtherRight, false);
+        add('จำนวนวันนอน', item.los, false);
+        add('ปัญหาการเงิน', item.finProblem, false);
+        if (!type && !cells.length && !String(item.finNote || '').trim()) return '';
+        var note = String(item.finNote || '').trim();
+        return '<div class="rounded-lg border border-rose-200 bg-rose-50/60 px-4 py-3 mb-3">' +
+            '<p class="flex items-center gap-1.5 text-xs font-bold text-rose-800 mb-2">' + icn('note') + 'บันทึกบริการสงเคราะห์ (การเงิน)' +
+              (type ? ' <span class="ml-1 border border-rose-300 bg-white text-rose-800 rounded-full px-2 py-0.5 font-bold">' + E(type) + '</span>' : '') + '</p>' +
+            (cells.length ? '<dl class="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-3">' + cells.join('') + '</dl>' : '') +
+            (note ? '<p class="text-sm text-gray-800 whitespace-pre-line ' + (cells.length ? 'mt-3 pt-3 border-t border-rose-200' : '') + '"><span class="text-xs text-gray-500">หมายเหตุ: </span>' + E(note) + '</p>' : '') +
+            '</div>';
+    }
+
     function renderSearchCard(item) {
         var E = escapeHtml;
         var acc = statusAccent(item.status);
@@ -2748,6 +2798,7 @@
             (item.detail ? '<div class="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 mb-3">' +
                 '<p class="flex items-center gap-1.5 text-xs font-bold text-gray-600 mb-1">' + icn('note') + 'รายละเอียดปัญหาเพิ่มเติม</p>' +
                 '<p class="text-sm text-gray-800 whitespace-pre-line">' + E(item.detail) + '</p></div>' : '') +
+            renderFinanceBox(item) +
             '<div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3">' +
                 '<p class="flex items-center gap-1.5 text-xs font-bold text-amber-800 mb-1">' + icn('bulb') + 'แผนการให้บริการ / ความคืบหน้า</p>' +
                 '<p class="text-sm text-gray-800 whitespace-pre-line">' + E(item.plan || '-') + '</p></div>' +
