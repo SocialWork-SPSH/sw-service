@@ -175,7 +175,11 @@
         if (!el || !res || !res.years || !res.years.length) return;
         var keep = el.value;
         el.innerHTML = '<option value="">-- ทุกปีงบประมาณ --</option>';
-        res.years.forEach(function(y) {
+        var yrs = res.years.map(Number);
+        var cfy = currentFiscalYearBE();
+        if (yrs.indexOf(cfy) < 0) yrs.push(cfy);   // ปีงบปัจจุบันมีในรายการเสมอ
+        yrs.sort(function(a, b) { return b - a; });
+        yrs.forEach(function(y) {
           var opt = document.createElement('option');
           opt.value = y; opt.innerHTML = 'ปีงบฯ ' + y; el.appendChild(opt);
         });
@@ -183,11 +187,17 @@
       }).catch(function() {});
     }
 
-    function generateFiscalYearOptions() {
+    // ปีงบประมาณปัจจุบัน (พ.ศ.): ตั้งแต่ 1 ต.ค. นับเป็นปีงบถัดไป
+    function currentFiscalYearBE() {
         var currentYear = new Date().getFullYear();
         var currentMonth = new Date().getMonth() + 1;
-        var currentFY = currentYear > 2500 ? currentYear : currentYear + 543;
-        if (currentMonth >= 10) currentFY += 1;
+        var fy = currentYear > 2500 ? currentYear : currentYear + 543;
+        if (currentMonth >= 10) fy += 1;
+        return fy;
+    }
+
+    function generateFiscalYearOptions() {
+        var currentFY = currentFiscalYearBE();
 
         var el = document.getElementById('dashSearchFY');
         el.innerHTML = '<option value="">-- ทุกปีงบประมาณ --</option>';
@@ -195,6 +205,7 @@
             var opt = document.createElement('option');
             opt.value = y; opt.innerHTML = 'ปีงบฯ ' + y; el.appendChild(opt);
         }
+        el.value = String(currentFY);   // เปิดมาที่ปีงบปัจจุบันก่อน
     }
 
     function switchDashTab(tabId) {
